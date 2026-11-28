@@ -6,7 +6,21 @@ import os
 
 from flask import Flask, jsonify, render_template, request
 
-from engine import normalize_mac, normalize_vni, probe, replay, state_to_dict
+from engine import (
+    attachment_members,
+    normalize_mac,
+    normalize_vni,
+    probe,
+    replay,
+    state_to_dict,
+)
+from grouping import (
+    MAX_GROUPS,
+    MAX_NEW_VNIS,
+    GroupingInputError,
+    parse_grouping_payload,
+    solve,
+)
 from scenario import build_scenario
 
 
@@ -86,6 +100,48 @@ def create_app() -> Flask:
                 "results": results,
             }
         )
+
+    @app.post("/api/grouping")
+    def api_grouping():
+        idx, err = step_or_400(request.args.get("step"))
+        if err is not None:
+            return err
+        payload = request.get_json(silent=True)
+        state = states[idx]
+        by_vni = attachment_members(state)
+        existing_members = {
+            vni: entry["members"] for vni, entry in by_vni.items()
+        }
+        try:
+            problem = parse_grouping_payload(
+                payload, existing_members, [v["id"] for v in scenario["vteps"]]
+            )
+        except GroupingInputError as exc:
+            return jsonify(error=str(exc)), 400
+        result = solve(problem)
+        result.update(
+            {
+                "step": idx,
+                "step_title": state.title,
+                "vtep_ids": [v["id"] for v in scenario["vteps"]],
+                "groups_available": list(problem.groups),
+                "existing_from_attachment": [
+                    {
+                        "vni": vni,
+                        "members": entry["members"],
+                        "macs": entry["macs"],
+                    }
+                    for vni, entry in sorted(by_vni.items())
+                ],
+                "limits": {
+                    "max_groups": MAX_GROUPS,
+                    "max_new_vnis": MAX_NEW_VNIS,
+                    "rate_unit": "Mbps",
+                    "rate_integer_only": True,
+                },
+            }
+        )
+        return jsonify(result)
 
     @app.errorhandler(404)
     def not_found(_):

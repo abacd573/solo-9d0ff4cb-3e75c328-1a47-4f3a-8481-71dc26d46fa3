@@ -71,6 +71,55 @@
     </section>
   </div>
 
+  <section class="card grouping-card">
+    <h2>组播组试算（待开通 VNI）</h2>
+    <p class="hint">
+      组播组地址有限，开通新 VNI 前先核对共组带来的广播流量。规则：<strong>已有 VNI
+      保留原组</strong>；每组的接收范围是组内全部 VNI 成员的<strong>并集</strong>；
+      每帧发给该范围内除本 VNI 发端外的所有 VTEP，<strong>即使接收端不属于该帧的
+      VNI 也计入带宽</strong>。求解目标：各端都不超限的前提下，让发往非本 VNI 成员的
+      总速率（含共组给已有 VNI 带来的新增流量）最小。
+    </p>
+
+    <div class="grp-grid">
+      <div class="grp-col">
+        <h3>可用组（至多 4 个）</h3>
+        <div id="group-editor" class="group-editor"></div>
+        <button type="button" id="btn-add-group" class="mini">＋ 添加可用组</button>
+        <p class="hint tiny">至少保留 1 个；改名会清空引用该组的已有 VNI 原组选择。</p>
+      </div>
+
+      <div class="grp-col">
+        <h3>各 VTEP 接收带宽上限（整数 Mbps）</h3>
+        <div id="cap-editor" class="cap-editor"></div>
+      </div>
+    </div>
+
+    <h3>已有 VNI（成员取自当前步骤的实际接入表）</h3>
+    <p class="hint tiny" id="existing-source">
+      已有 VNI 保留原组；每个组的接收范围是所有组内成员的并集，非本 VNI 成员的接收端也计入带宽。
+    </p>
+    <div id="existing-editor" class="vni-editor"></div>
+
+    <h3>待开通 VNI（至多 8 个）</h3>
+    <p class="hint tiny">
+      成员用勾选 VTEP 表示；发端从本 VNI 的成员中选择；广播速率填整数 Mbps。
+    </p>
+    <div id="new-editor" class="vni-editor"></div>
+    <button type="button" id="btn-add-new" class="mini">＋ 添加待开通 VNI</button>
+
+    <div class="grp-actions">
+      <button type="button" id="btn-solve" class="primary">试算分配</button>
+      <button type="button" id="btn-sample-ok" class="mini">填入可行样例</button>
+      <button type="button" id="btn-sample-bad" class="mini">填入无解样例</button>
+      <button type="button" id="btn-reset-caps" class="mini">恢复默认上限</button>
+      <span id="solve-status" class="solve-status"></span>
+    </div>
+    <div id="grouping-result" class="grouping-result">
+      <p class="empty">尚未试算。调整输入后点击“试算分配”。</p>
+    </div>
+  </section>
+
   <section class="card">
     <h2>本步 EVPN 通告 / 撤回事件</h2>
     <div id="events"></div>

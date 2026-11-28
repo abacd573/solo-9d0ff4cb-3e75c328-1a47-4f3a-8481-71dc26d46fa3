@@ -300,6 +300,21 @@ def probe(
     return result
 
 
+def attachment_members(state: StepState) -> dict[int, dict[str, list[str]]]:
+    """VNI -> {members, macs} taken from the actual attachment table.
+
+    Used by the multicast-group trial page so the existing VNIs' members are
+    always the real data-plane attachment of the selected step.
+    """
+    by_vni: dict[int, dict[str, list[str]]] = {}
+    for (vni, mac), vtep in sorted(state.attachment.items()):
+        entry = by_vni.setdefault(vni, {"members": [], "macs": []})
+        entry["macs"].append(mac)
+        if vtep not in entry["members"]:
+            entry["members"].append(vtep)
+    return by_vni
+
+
 def state_to_dict(
     state: StepState, vteps: list[dict[str, str]], senders: list[str]
 ) -> dict[str, Any]:
@@ -311,6 +326,7 @@ def state_to_dict(
         "narrative": state.narrative,
         "senders": senders,
         "vteps": vteps,
+        "attachment_members": attachment_members(state),
         "attachment": [
             {"vni": vni, "mac": mac, "vtep": vtep}
             for (vni, mac), vtep in sorted(

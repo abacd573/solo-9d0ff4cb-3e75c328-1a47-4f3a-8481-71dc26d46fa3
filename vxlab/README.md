@@ -32,6 +32,25 @@
 
 VNI200 中相同 MAC 的虚拟机全程留在 leaf1，任何步骤都正常投递，用于验证 VNI 是 RIB 键的一部分。
 
+## 组播组试算（待开通 VNI）
+
+组播组地址有限，开新 VNI 前要确认共组给现有业务带来的广播流量。页面中部新增
+“组播组试算”卡片：
+
+- 选择迁移步骤后，“已有 VNI”及其成员直接从**该步的实际接入表**带出（同一
+  VNI 下的多台 VM 取并集），按 VNI 固定保留其原组，只可改发端与广播速率。
+- 可用组至多 4 个（含已被占用的组），各 VTEP 接收带宽上限、各 VNI 广播速率都用
+  **整数 Mbps**；待开通 VNI 至多 8 个，成员逐个勾选，发端从本 VNI 成员中选择。
+- 每组接收范围 = 组内所有 VNI 成员的**并集**；每个 VNI 的一帧发给该范围中除
+  本 VNI 发端外的所有 VTEP，**接收端即使不是该帧 VNI 的成员也计入其带宽**。
+- 求解：枚举全部分组组合（≤ 4^8 = 65,536），只保留所有端点均不超限的方案，在
+  其中最小化“发往非本 VNI 成员的速率总和”。已有 VNI 的外溢流量也计入该目标，
+  因此共组抬高旧流量时会体现在 `co_group_extra_cross_mbps` 上。
+- 结果：每组范围、逐 VNI 的接收端/外溢明细、每台 VTEP 的接收速率（本 VNI /
+  外溢 / 仅已有 / 新开 / 余量 / 利用率）。无解时只给出原因与各端最低可达下限，
+  **不返回、不显示任何分配**，页面上旧方案同时被撤下。
+- “填入可行样例 / 填入无解样例”按钮按当前步骤的接入成员各生成一套输入。
+
 ## 启动方式
 
 ### Docker Compose（推荐交付方式）
@@ -64,12 +83,32 @@ API：
 - `GET /api/scenario`：场景元数据
 - `GET /api/steps/<index>`：该步完整状态（接入、RIB、事件）
 - `GET /api/probe?step=<i>&vni=<vni>&mac=<mac>`：双发端同一步试发对照
+- `POST /api/grouping?step=<i>`：组播组试算。请求体（所有速率/上限为整数 Mbps）：
+
+```json
+{
+  "groups": ["239.1", "239.2", "239.3", "239.4"],
+  "caps": {"leaf1": 100, "leaf2": 100, "leaf3": 100, "leaf4": 100},
+  "existing": [
+    {"vni": 100, "group": "239.1", "sender": "leaf1", "rate": 10}
+  ],
+  "new": [
+    {"vni": 300, "members": ["leaf1", "leaf4"], "sender": "leaf1", "rate": 10}
+  ]
+}
+```
+
+  已有 VNI 的成员由服务端按该步实际接入表确定（请求里写了也会被覆盖），缺失、
+  多余或不在接入表内的已有 VNI 会返回 400。可行时返回 `feasible: true`、
+  `assignment`、每组范围与各 VTEP 接收速率；无解时返回 `feasible: false`、
+  `reason`、`conflicts`，且**不含 `assignment` / 逐 VNI 分配**。
 
 ## 自测
 
 ```bash
-python3 -I tests/test_vxlab.py          # 仅引擎（标准库即可）
-# 安装 Flask 后同一条命令会自动追加 5 项 Web API 测试，共 14 项
+python3 -I tests/test_vxlab.py          # 仅引擎与分组求解器（标准库即可）
+# 无 Flask 时跑 18 项引擎/求解器测试（Web API 类整体跳过）；本地 .pylibs 装好后共 28 项
+PYTHONPATH=.pylibs python3 tests/test_vxlab.py
 ```
 
 ## 目录结构
@@ -79,6 +118,7 @@ vxlab/
 ├── app/
 │   ├── app.py            # Flask 路由与 API
 │   ├── engine.py         # 重放引擎：RIB 推导 + 单播试发（纯标准库）
+│   ├── grouping.py       # 组播组试算：输入校验 + 穷举求解（纯标准库）
 │   ├── scenario.py       # 内置迁移样例
 │   ├── templates/index.html
 │   └── static/{app.js,style.css}
@@ -96,3 +136,8 @@ vxlab/
 - 未模拟 BUM 泛洪、ARP 代理解析过程与 VTEP 间 Underlay 可达性；单播路径只聚焦
   “入端 RIB 选择目的 VTEP → 出端 VNI 接入核对”这一与题目相关的环节。
 - 同序号冲突按来源 VTEP 标识字典序确定性打破，仅为离线演示的确定性规则。
+- 组播试算只按题面规则计带宽：每个 VNI 单发端、速率常数、接收范围取组内成员
+  并集、不做组内按需剪枝（IGMP/PIM 加入结果），也不扣减发端自身的出口；未与
+  单播 RIB/探针结果联动，二者是同一页面上的两个独立工具。
+- 求解为穷举，≤ 4^8 组合；搜索空间再大时需要换成 ILP/启发式，并注意组标识、
+  VTEP 数量变化时要重新校验输入。
